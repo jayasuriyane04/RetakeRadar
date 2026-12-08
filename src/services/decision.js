@@ -4,7 +4,7 @@ import { analyzeScript } from '../core/analyze.js';
 import { estimateDecision } from '../core/cost.js';
 import { planTasks, taskDescription } from '../core/tasks.js';
 import { revertLinesInStorage } from '../core/revert.js';
-import { fetchPage, updatePageBody } from './confluence.js';
+import { fetchPage, updatePageBody, userCanEdit } from './confluence.js';
 import { analyzePage, markRecorded } from './analysis.js';
 import * as store from './store.js';
 import * as jira from './jira.js';
@@ -63,6 +63,7 @@ export async function decisionView(pageId) {
   return {
     pageId: String(pageId),
     version: analysis.version,
+    canEdit: await userCanEdit(pageId).catch(() => false),
     cost,
     planned,
     linked,

@@ -148,7 +148,7 @@ export function DecisionPanel({ pageId, analysis, view, loading, error, onChange
                 Redo {cost.keep.lines.length} line{cost.keep.lines.length === 1 ? '' : 's'}: stale assets plus confirmed contradictions.
               </Text>
               <CostTable side={cost.keep} currency={currency} languages={langs} />
-              <Button appearance="primary" isDisabled={busy} onClick={() => act('keepEdit')}>
+              <Button appearance="primary" isDisabled={busy || !view.canEdit} onClick={() => act('keepEdit')}>
                 {busy ? 'Working…' : 'Keep the edit and assign retakes'}
               </Button>
             </Stack>
@@ -161,7 +161,7 @@ export function DecisionPanel({ pageId, analysis, view, loading, error, onChange
                 Redo anything already made from the new text ({cost.revert.lines.length} line{cost.revert.lines.length === 1 ? '' : 's'}).
               </Text>
               <CostTable side={cost.revert} currency={currency} languages={langs} />
-              <Button appearance="warning" isDisabled={busy} onClick={() => setConfirmRevert(true)}>Revert the edit…</Button>
+              <Button appearance="warning" isDisabled={busy || !view.canEdit} onClick={() => setConfirmRevert(true)}>Revert the edit…</Button>
             </Stack>
           </Box>
         </Inline>

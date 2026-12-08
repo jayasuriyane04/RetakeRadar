@@ -119,7 +119,7 @@ function ChangesTable({ lines, busy, onMark }) {
   );
 }
 
-function RippleTable({ candidates, busy, onSet }) {
+function RippleTable({ candidates, busy, canEdit, onSet }) {
   const head = {
     cells: [
       { key: 'line', content: 'Line', isSortable: true },
@@ -140,7 +140,7 @@ function RippleTable({ candidates, busy, onSet }) {
       { key: c.status, content: <RippleLozenge status={c.status} /> },
       {
         key: 'act',
-        content: c.status === 'open' ? (
+        content: !canEdit ? '' : c.status === 'open' ? (
           <ButtonGroup label="Decide">
             <Button spacing="compact" isDisabled={busy} onClick={() => onSet(c.key, 'confirmed')}>Confirm</Button>
             <Button spacing="compact" appearance="subtle" isDisabled={busy} onClick={() => onSet(c.key, 'dismissed')}>Dismiss</Button>
@@ -219,6 +219,8 @@ function PageView({ pageId, onUntracked }) {
   }
 
   const s = analysis.summary;
+  // Story decisions need edit rights on the page; unknown until the decision view loads.
+  const canEdit = decision.view?.canEdit === true;
   const untrack = async () => {
     setBusy(true);
     try {
@@ -243,10 +245,15 @@ function PageView({ pageId, onUntracked }) {
           {analysis.webui && <Link href={`/wiki${analysis.webui}`} openNewTab>Open page</Link>}
           <Button isDisabled={busy} onClick={() => run('rescan')}>{busy ? 'Working…' : 'Re-scan now'}</Button>
           <Button isDisabled={busy || !s.needsAction} onClick={() => run('markRecorded')}>Mark all as recorded</Button>
-          <Button appearance="subtle" isDisabled={busy} onClick={untrack}>Stop tracking</Button>
+          <Button appearance="subtle" isDisabled={busy || !canEdit} onClick={untrack}>Stop tracking</Button>
         </ButtonGroup>
       </Inline>
       <ErrorBox error={error} />
+      {decision.view && !canEdit && (
+        <SectionMessage appearance="information" title="View only">
+          <Text>You can mark lines as recorded, but confirming contradictions, keeping or reverting edits and stopping tracking need edit permission on this script page.</Text>
+        </SectionMessage>
+      )}
       <Issues issues={analysis.issues} />
       {s.needsAction ? <Summary analysis={analysis} /> : (
         <SectionMessage appearance="success" title="Everything is up to date">
@@ -288,7 +295,7 @@ function PageView({ pageId, onUntracked }) {
         </TabPanel>
         <TabPanel>
           <Box paddingBlock="space.200">
-            <RippleTable candidates={candidates} busy={busy} onSet={(key, status) => run('setRippleStatus', { key, status })} />
+            <RippleTable candidates={candidates} busy={busy} canEdit={canEdit} onSet={(key, status) => run('setRippleStatus', { key, status })} />
           </Box>
         </TabPanel>
       </Tabs>

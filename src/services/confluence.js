@@ -124,3 +124,17 @@ export async function userCanView(pageId) {
     throw e;
   }
 }
+
+/**
+ * True if the current user may edit the page. Uses Confluence's own permitted
+ * operations for the user (read:page:confluence), so space and page restrictions apply.
+ */
+export async function userCanEdit(pageId) {
+  const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}/operations`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (res.status === 429) throw new RateLimitedError(Number(res.headers.get('retry-after')) || 30);
+  if (!res.ok) return false;
+  const data = await res.json();
+  return (data.operations || []).some((o) => o.operation === 'update' && o.targetType === 'page');
+}

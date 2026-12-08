@@ -61,7 +61,7 @@ export async function trackPage(pageId, accountId) {
       parsed, languages: settings.languages, primary: settings.primary,
       by: accountId, at: new Date().toISOString(),
     });
-    await store.saveBaselines(pageId, records);
+    await store.replaceBaselines(pageId, records);
   }
   return analyzePage(pageId, { asUser: true, trigger: 'track', page });
 }
@@ -79,9 +79,10 @@ export async function markRecorded(pageId, { lineIds = null, assetKeys = null, a
     parsed, baselines, languages: settings.languages, primary: settings.primary,
     lineIds, assetKeys, by: accountId, at: new Date().toISOString(),
   });
-  await store.saveBaselines(pageId, updated);
   const current = new Set(parsed.lines.map((l) => l.id));
   const gone = Object.keys(baselines).filter((id) => !current.has(id) && (!lineIds || lineIds.includes(id)));
-  if (gone.length) await store.deleteBaselines(pageId, gone);
+  const all = { ...baselines, ...updated };
+  for (const id of gone) delete all[id];
+  await store.replaceBaselines(pageId, all); // one write: update and forget removed lines
   return analyzePage(pageId, { asUser: true, trigger: 'recorded', page });
 }

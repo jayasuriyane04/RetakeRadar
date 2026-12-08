@@ -2,10 +2,13 @@
 // listed with a beginsWith query:
 //   settings                    project settings
 //   pages                       tracked script pages
-//   bl:<page>:<line>            baseline (recorded source text) per line and asset
+//   bp:<page>:<write>:<n>       baselines (recorded text per line and asset), packed
+//                               into a few chunks; see core/pack.js
+//   bl:<page>:<line>            legacy per-line baselines, migrated on next save
 //   rp:<page>                   remembered ripple decisions
 //   an:<page>:meta / :<n>       last analysis, chunked to stay under value limits
 import { kvs, WhereConditions } from '@forge/kvs';
+import { packBaselines, unpackBaselines } from '../core/pack.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   primary: 'en',
@@ -83,6 +86,7 @@ export async function removeTrackedPage(pageId) {
   await kvs.set('pages', pages);
   const keys = [
     ...(await queryPrefix(`bl:${keyPart(pageId)}:`)).map((r) => r.key),
+    ...(await queryPrefix(`bp:${keyPart(pageId)}:`)).map((r) => r.key),
     ...(await queryPrefix(`an:${keyPart(pageId)}:`)).map((r) => r.key),
   ];
   await batchDelete(keys);
@@ -99,21 +103,57 @@ export async function isTracked(pageId) {
 
 // ---- baselines ------------------------------------------------------------
 
-export async function loadBaselines(pageId) {
-  const rows = await queryPrefix(`bl:${keyPart(pageId)}:`);
-  return Object.fromEntries(rows.map((r) => [r.value.lineId, r.value]));
+/**
+ * Group stored chunks by write id and keep the newest complete write. Each save
+ * goes to fresh keys and removes the previous write afterwards, so a reader in
+ * the middle of a save still finds the previous complete set.
+ */
+export function newestCompleteWrite(rows) {
+  const writes = new Map();
+  for (const r of rows) {
+    const w = r.value?.w;
+    if (!writes.has(w)) writes.set(w, []);
+    writes.get(w).push(r);
+  }
+  const complete = [...writes.entries()]
+    .filter(([, rs]) => rs.length === rs[0].value?.c)
+    .sort(([a], [b]) => b - a);
+  return complete.length ? complete[0][1] : null;
 }
 
+export async function loadBaselines(pageId) {
+  const rows = await queryPrefix(`bp:${keyPart(pageId)}:`);
+  const write = newestCompleteWrite(rows);
+  if (write) return unpackBaselines(write.map((r) => r.value));
+  const legacy = await queryPrefix(`bl:${keyPart(pageId)}:`);
+  return Object.fromEntries(legacy.map((r) => [r.value.lineId, r.value]));
+}
+
+/** Store the complete set of baselines for a page, replacing what was there. */
+export async function replaceBaselines(pageId, records) {
+  const prefix = `bp:${keyPart(pageId)}:`;
+  const previous = [
+    ...(await queryPrefix(prefix)).map((r) => r.key),
+    ...(await queryPrefix(`bl:${keyPart(pageId)}:`)).map((r) => r.key),
+  ];
+  const w = Date.now();
+  const chunks = packBaselines(records, CHUNK_CHARS);
+  await batchSet(chunks.map((chunk, n) => ({
+    key: `${prefix}${w.toString(36)}:${n}`, value: { ...chunk, w, c: chunks.length },
+  })));
+  const written = new Set(chunks.map((_, n) => `${prefix}${w.toString(36)}:${n}`));
+  await batchDelete(previous.filter((k) => !written.has(k)));
+}
+
+/** Add or update some lines' baselines, keeping the rest. */
 export async function saveBaselines(pageId, records) {
-  const items = Object.values(records).map((value) => ({
-    key: `bl:${keyPart(pageId)}:${keyPart(value.lineId)}`,
-    value,
-  }));
-  await batchSet(items);
+  await replaceBaselines(pageId, { ...(await loadBaselines(pageId)), ...records });
 }
 
 export async function deleteBaselines(pageId, lineIds) {
-  await batchDelete(lineIds.map((id) => `bl:${keyPart(pageId)}:${keyPart(id)}`));
+  const all = await loadBaselines(pageId);
+  for (const id of lineIds) delete all[id];
+  await replaceBaselines(pageId, all);
 }
 
 // ---- ripple decisions -----------------------------------------------------
@@ -191,5 +231,34 @@ export async function loadAnalysis(pageId) {
     return JSON.parse(parts.join(''));
   } catch {
     return null;
+  }
+}
+
+// ---- per-page lock ----------------------------------------------------------
+
+/**
+ * Run fn while holding a short lock on the page, so two people (or a double click)
+ * cannot run Keep / Revert / Mark as recorded on the same page at once and, for
+ * example, create the same Jira task twice. FAIL_IF_EXISTS makes taking it atomic;
+ * the TTL frees it if a function times out.
+ */
+export async function withPageLock(pageId, fn) {
+  const key = `lk:${keyPart(pageId)}`;
+  try {
+    await kvs.set(key, { at: Date.now() }, { keyPolicy: 'FAIL_IF_EXISTS', ttl: { value: 2, unit: 'MINUTES' } });
+  } catch (e) {
+    const status = e?.responseDetails?.status;
+    if (status === 409 || status === 412 || /EXIST|CONFLICT|PRECONDITION/i.test(String(e?.code || ''))) {
+      console.warn('RetakeRadar: page busy', pageId, status, e?.code);
+      const busy = new Error('Someone else is updating this page in RetakeRadar right now. Try again in a moment.');
+      busy.userFacing = true;
+      throw busy;
+    }
+    throw e;
+  }
+  try {
+    return await fn();
+  } finally {
+    await kvs.delete(key).catch(() => {});
   }
 }

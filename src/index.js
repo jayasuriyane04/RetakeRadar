@@ -3,7 +3,7 @@ import { CORE_VERSION } from './core/index.js';
 import * as store from './services/store.js';
 import { analyzePage, trackPage, markRecorded } from './services/analysis.js';
 import {
-  parsePageRef, userCanView, listSpaces, RateLimitedError, PageAccessError,
+  parsePageRef, userCanView, userCanEdit, listSpaces, RateLimitedError, PageAccessError,
 } from './services/confluence.js';
 import {
   decisionView, keepEdit, revertEdit, issuePanel, markTaskRecorded,
@@ -15,6 +15,7 @@ export { onPageEvent, analysisConsumer } from './triggers.js';
 
 const resolver = new Resolver();
 const LANG_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+const MAX_IDS = 5000;
 
 /** Uniform result shape so the UI can show clear error states. */
 function define(name, fn) {
@@ -47,15 +48,47 @@ async function requirePage(payload) {
   return pageId;
 }
 
+/** Story decisions (contradictions, keep, revert, stop tracking) need edit rights on the script page. */
+async function requireEditablePage(payload) {
+  const pageId = await requirePage(payload);
+  if (!(await userCanEdit(pageId))) {
+    throw userError('You need edit permission on this script page to do that.');
+  }
+  return pageId;
+}
+
+/** Visible pages, checked in small parallel batches to stay well inside the resolver time limit. */
+async function visiblePages(pages) {
+  const out = [];
+  for (let i = 0; i < pages.length; i += 10) {
+    const batch = pages.slice(i, i + 10);
+    const ok = await Promise.all(batch.map((p) => userCanView(p.pageId)));
+    batch.forEach((p, j) => ok[j] && out.push(p));
+  }
+  return out;
+}
+
+/**
+ * Team settings are shared, so changing them needs edit rights on at least one tracked
+ * script page (anyone may set things up before the first page is tracked).
+ */
+async function requireTeamEditor() {
+  const pages = await store.listTrackedPages();
+  if (!pages.length) return;
+  for (let i = 0; i < pages.length; i += 10) {
+    const ok = await Promise.all(pages.slice(i, i + 10).map((p) => userCanEdit(p.pageId).catch(() => false)));
+    if (ok.some(Boolean)) return;
+  }
+  throw userError('Only people who can edit a tracked script page can change RetakeRadar settings.');
+}
+
+const idList = (value) => (Array.isArray(value) ? value.slice(0, MAX_IDS).map((v) => String(v).slice(0, 200)) : null);
+
 define('health', () => ({ core: CORE_VERSION }));
 
 define('getOverview', async () => {
   const [pages, settings] = await Promise.all([store.listTrackedPages(), store.getSettings()]);
-  const visible = [];
-  for (const page of pages) {
-    if (await userCanView(page.pageId)) visible.push(page);
-  }
-  return { pages: visible, settings };
+  return { pages: await visiblePages(pages), settings };
 });
 
 define('trackPage', async ({ pageRef }, { accountId }) => {
@@ -65,7 +98,7 @@ define('trackPage', async ({ pageRef }, { accountId }) => {
 });
 
 define('untrackPage', async (payload) => {
-  const pageId = await requirePage(payload);
+  const pageId = await requireEditablePage(payload);
   await store.removeTrackedPage(pageId);
   return { pageId };
 });
@@ -83,15 +116,18 @@ define('rescan', async (payload) => {
 
 define('markRecorded', async (payload, { accountId }) => {
   const pageId = await requirePage(payload);
-  const lineIds = Array.isArray(payload.lineIds) ? payload.lineIds.map(String) : null;
-  const assetKeys = Array.isArray(payload.assetKeys) ? payload.assetKeys.map(String) : null;
-  return markRecorded(pageId, { lineIds, assetKeys, accountId });
+  const lineIds = idList(payload.lineIds);
+  const assetKeys = idList(payload.assetKeys);
+  return store.withPageLock(pageId, () => markRecorded(pageId, { lineIds, assetKeys, accountId }));
 });
 
 define('setRippleStatus', async (payload, { accountId }) => {
-  const pageId = await requirePage(payload);
+  const pageId = await requireEditablePage(payload);
   if (!['open', 'confirmed', 'dismissed'].includes(payload.status)) throw userError('Unknown status.');
-  if (typeof payload.key !== 'string' || payload.key.length > 600) throw userError('Unknown contradiction.');
+  // Only keys RetakeRadar itself produced for this page (or already decided) are accepted.
+  const [current, decided] = await Promise.all([store.loadAnalysis(pageId), store.getDecisions(pageId)]);
+  const known = new Set([...(current?.ripple?.candidates || []).map((c) => c.key), ...Object.keys(decided || {})]);
+  if (typeof payload.key !== 'string' || !known.has(payload.key)) throw userError('That contradiction is no longer current. Re-scan the page.');
   await store.setDecision(pageId, payload.key, payload.status, accountId);
   return analyzePage(pageId, { asUser: true, trigger: 'ripple-decision' });
 });
@@ -102,6 +138,7 @@ const money = (v) => {
 };
 
 define('saveSettings', async ({ settings }) => {
+  await requireTeamEditor();
   const current = await store.getSettings();
   const languages = [...new Set((settings?.languages || current.languages).map((l) => String(l).trim()))]
     .filter((l) => LANG_RE.test(l))
@@ -134,9 +171,15 @@ define('saveSettings', async ({ settings }) => {
 
 define('getDecision', async (payload) => decisionView(await requirePage(payload)));
 
-define('keepEdit', async (payload, { accountId }) => keepEdit(await requirePage(payload), accountId));
+define('keepEdit', async (payload, { accountId }) => {
+  const pageId = await requireEditablePage(payload);
+  return store.withPageLock(pageId, () => keepEdit(pageId, accountId));
+});
 
-define('revertEdit', async (payload, { accountId }) => revertEdit(await requirePage(payload), accountId));
+define('revertEdit', async (payload, { accountId }) => {
+  const pageId = await requireEditablePage(payload);
+  return store.withPageLock(pageId, () => revertEdit(pageId, accountId));
+});
 
 define('listProjects', () => listProjects());
 
@@ -145,6 +188,7 @@ define('listSpaces', () => listSpaces());
 define('loadSample', async ({ spaceId, projectKey }, { accountId }) => {
   const key = projectKey ? String(projectKey).trim().toUpperCase() : '';
   if (key && !/^[A-Z][A-Z0-9_]{0,19}$/.test(key)) throw userError('That is not a valid Jira project key.');
+  await requireTeamEditor(); // the sample sets team languages and demo rates
   return loadSample({ spaceId: spaceId ? String(spaceId) : '', projectKey: key, accountId });
 });
 
@@ -167,7 +211,7 @@ define('markTaskRecorded', async (_payload, context) => {
   if (!issueKey) throw userError('Open this panel from a Jira issue.');
   const link = await store.taskForIssue(issueKey);
   if (!link || !(await userCanView(link.pageId))) throw new PageAccessError(404);
-  return markTaskRecorded(issueKey, context.accountId);
+  return store.withPageLock(link.pageId, () => markTaskRecorded(issueKey, context.accountId));
 });
 
 export const handler = resolver.getDefinitions();
