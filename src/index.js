@@ -2,7 +2,14 @@ import Resolver from '@forge/resolver';
 import { CORE_VERSION } from './core/index.js';
 import * as store from './services/store.js';
 import { analyzePage, trackPage, markRecorded } from './services/analysis.js';
-import { parsePageRef, userCanView, RateLimitedError, PageAccessError } from './services/confluence.js';
+import {
+  parsePageRef, userCanView, listSpaces, RateLimitedError, PageAccessError,
+} from './services/confluence.js';
+import {
+  decisionView, keepEdit, revertEdit, issuePanel, markTaskRecorded,
+} from './services/decision.js';
+import { listProjects } from './services/jira.js';
+import { loadSample } from './services/sample.js';
 
 export { onPageEvent, analysisConsumer } from './triggers.js';
 
@@ -46,7 +53,6 @@ define('getOverview', async () => {
   const [pages, settings] = await Promise.all([store.listTrackedPages(), store.getSettings()]);
   const visible = [];
   for (const page of pages) {
-     
     if (await userCanView(page.pageId)) visible.push(page);
   }
   return { pages: visible, settings };
@@ -90,20 +96,78 @@ define('setRippleStatus', async (payload, { accountId }) => {
   return analyzePage(pageId, { asUser: true, trigger: 'ripple-decision' });
 });
 
+const money = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0;
+};
+
 define('saveSettings', async ({ settings }) => {
   const current = await store.getSettings();
   const languages = [...new Set((settings?.languages || current.languages).map((l) => String(l).trim()))]
-    .filter((l) => LANG_RE.test(l));
+    .filter((l) => LANG_RE.test(l))
+    .slice(0, 30);
   const primary = LANG_RE.test(settings?.primary) ? settings.primary : current.primary;
   if (!languages.includes(primary)) languages.unshift(primary);
+  const rates = {};
+  const inputRates = settings?.rates || current.rates || {};
+  for (const lang of languages) {
+    if (!inputRates[lang]) continue;
+    rates[lang] = {
+      sessionFee: money(inputRates[lang].sessionFee),
+      perLine: money(inputRates[lang].perLine),
+      subtitlePerLine: money(inputRates[lang].subtitlePerLine),
+    };
+  }
+  const projectKey = String(settings?.jiraProjectKey ?? current.jiraProjectKey).trim().toUpperCase();
   const next = {
     ...current,
     primary,
     languages,
-    jiraProjectKey: String(settings?.jiraProjectKey ?? current.jiraProjectKey).trim().toUpperCase().slice(0, 20),
-    currency: String(settings?.currency ?? current.currency).trim().toUpperCase().slice(0, 3) || 'USD',
+    rates,
+    jiraProjectKey: /^[A-Z][A-Z0-9_]{0,19}$/.test(projectKey) ? projectKey : '',
+    currency: (String(settings?.currency ?? current.currency).trim().toUpperCase().match(/^[A-Z]{3}$/) || ['USD'])[0],
   };
   return store.saveSettings(next);
+});
+
+// ---- decision, Jira, sample --------------------------------------------------
+
+define('getDecision', async (payload) => decisionView(await requirePage(payload)));
+
+define('keepEdit', async (payload, { accountId }) => keepEdit(await requirePage(payload), accountId));
+
+define('revertEdit', async (payload, { accountId }) => revertEdit(await requirePage(payload), accountId));
+
+define('listProjects', () => listProjects());
+
+define('listSpaces', () => listSpaces());
+
+define('loadSample', async ({ spaceId, projectKey }, { accountId }) => {
+  const key = projectKey ? String(projectKey).trim().toUpperCase() : '';
+  if (key && !/^[A-Z][A-Z0-9_]{0,19}$/.test(key)) throw userError('That is not a valid Jira project key.');
+  return loadSample({ spaceId: spaceId ? String(spaceId) : '', projectKey: key, accountId });
+});
+
+// ---- Jira issue panel (issue key comes from the platform context, not the client) ----
+
+const issueKeyOf = (context) => context?.extension?.issue?.key;
+
+define('getIssuePanel', async (_payload, context) => {
+  const issueKey = issueKeyOf(context);
+  if (!issueKey) throw userError('Open this panel from a Jira issue.');
+  const data = await issuePanel(issueKey);
+  if (data.linked && !(await userCanView(data.pageId))) {
+    return { linked: true, noAccess: true };
+  }
+  return data;
+});
+
+define('markTaskRecorded', async (_payload, context) => {
+  const issueKey = issueKeyOf(context);
+  if (!issueKey) throw userError('Open this panel from a Jira issue.');
+  const link = await store.taskForIssue(issueKey);
+  if (!link || !(await userCanView(link.pageId))) throw new PageAccessError(404);
+  return markTaskRecorded(issueKey, context.accountId);
 });
 
 export const handler = resolver.getDefinitions();

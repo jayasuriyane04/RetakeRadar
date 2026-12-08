@@ -29,6 +29,11 @@ function normHeader(text) {
 }
 
 /** Map column keys to cell indexes; returns null if required columns are missing. */
+/** Column indexes of a Lines table header, or null if it isn't one. */
+export function detectLinesColumns(headerCells) {
+  return mapColumns(headerCells, LINE_COLUMNS, LINE_REQUIRED);
+}
+
 function mapColumns(headerCells, spec, required) {
   const names = headerCells.map((c) => normHeader(c.text));
   const map = {};

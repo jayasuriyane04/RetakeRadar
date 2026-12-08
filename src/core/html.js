@@ -43,8 +43,8 @@ export function cellText(html) {
  * Find top-level <table> blocks. Handles nested tables by depth counting:
  * a nested table stays inside its parent's HTML and is ignored as a script table.
  */
-export function findTables(html) {
-  const tables = [];
+export function findTableSpans(html) {
+  const spans = [];
   const re = /<(\/?)table\b[^>]*>/gi;
   let depth = 0;
   let start = -1;
@@ -56,12 +56,24 @@ export function findTables(html) {
     } else if (depth > 0) {
       depth -= 1;
       if (depth === 0 && start >= 0) {
-        tables.push(html.slice(start, re.lastIndex));
+        spans.push({ start, end: re.lastIndex });
         start = -1;
       }
     }
   }
-  return tables;
+  return spans;
+}
+
+export function findTables(html) {
+  return findTableSpans(html).map(({ start, end }) => html.slice(start, end));
+}
+
+export function escapeXml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 /** Rows of a table as arrays of { text, header, colspan }. Ignores nested tables' rows. */

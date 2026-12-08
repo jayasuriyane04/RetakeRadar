@@ -5,6 +5,8 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { call } from './api';
 import { DiffText, KindLozenge, RippleLozenge, assetSummary } from './components';
+import { DecisionPanel } from './decision';
+import { SampleLoader, SettingsPanel } from './settings';
 
 const ALL = { label: 'All', value: '' };
 const toOptions = (values, label = (v) => v) => [ALL, ...values.map((v) => ({ label: label(v), value: v }))];
@@ -169,6 +171,16 @@ function PageView({ pageId, onUntracked }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [filters, setFilters] = useState({ chapter: '', lang: '', actor: '' });
+  const [decision, setDecision] = useState({ view: null, loading: false, error: null });
+
+  const loadDecision = useCallback(async () => {
+    setDecision((d) => ({ ...d, loading: true, error: null }));
+    try {
+      setDecision({ view: await call('getDecision', { pageId }), loading: false, error: null });
+    } catch (e) {
+      setDecision((d) => ({ ...d, loading: false, error: e }));
+    }
+  }, [pageId]);
 
   const run = useCallback(async (name, payload = {}) => {
     setBusy(true);
@@ -186,6 +198,11 @@ function PageView({ pageId, onUntracked }) {
     setAnalysis(null);
     run('getAnalysis');
   }, [pageId, run]);
+
+  const analysedAt = analysis?.analyzedAt;
+  useEffect(() => {
+    if (analysedAt) loadDecision();
+  }, [analysedAt, loadDecision]);
 
   const lines = useMemo(() => (analysis?.lines || []).filter((l) => (
     (!filters.chapter || l.chapter === filters.chapter)
@@ -236,6 +253,15 @@ function PageView({ pageId, onUntracked }) {
           <Text>No recorded asset is stale and no contradictions are open.</Text>
         </SectionMessage>
       )}
+      <DecisionPanel
+        pageId={pageId}
+        analysis={analysis}
+        view={decision.view}
+        loading={decision.loading}
+        error={decision.error}
+        onChanged={(view) => { setDecision({ view, loading: false, error: null }); run('getAnalysis'); }}
+      />
+      <Heading size="small">Details</Heading>
       <Inline space="space.200" shouldWrap>
         <Box>
           <Label labelFor="f-chapter">Chapter</Label>
@@ -266,44 +292,6 @@ function PageView({ pageId, onUntracked }) {
           </Box>
         </TabPanel>
       </Tabs>
-    </Stack>
-  );
-}
-
-function SettingsPanel({ settings, onSaved }) {
-  const [languages, setLanguages] = useState(settings.languages.join(', '));
-  const [primary, setPrimary] = useState(settings.primary);
-  const [state, setState] = useState({ busy: false, error: null, saved: false });
-  const save = async () => {
-    setState({ busy: true, error: null, saved: false });
-    try {
-      const next = await call('saveSettings', {
-        settings: { primary: primary.trim(), languages: languages.split(/[,\s]+/).filter(Boolean) },
-      });
-      setLanguages(next.languages.join(', '));
-      setState({ busy: false, error: null, saved: true });
-      onSaved(next);
-    } catch (e) {
-      setState({ busy: false, error: e, saved: false });
-    }
-  };
-  return (
-    <Stack space="space.150">
-      <Box>
-        <Label labelFor="s-primary">Source language (English audio)</Label>
-        <Textfield id="s-primary" value={primary} onChange={(e) => setPrimary(e.target.value)} />
-      </Box>
-      <Box>
-        <Label labelFor="s-langs">Languages with dubs and subtitles</Label>
-        <Textfield id="s-langs" value={languages} onChange={(e) => setLanguages(e.target.value)} />
-        <Text size="small" color="color.text.subtlest">Language codes separated by commas, for example: en, fr, de, ja. A new language shows as not recorded until you mark it.</Text>
-      </Box>
-      <Inline space="space.100" alignBlock="center">
-        <Button appearance="primary" isDisabled={state.busy} onClick={save}>{state.busy ? 'Saving…' : 'Save settings'}</Button>
-        {state.saved && <Text color="color.text.success">Saved. Re-scan a page to apply.</Text>}
-      </Inline>
-      <ErrorBox error={state.error} />
-      <Text size="small" color="color.text.subtlest">Jira project and recording rates arrive with the decision view.</Text>
     </Stack>
   );
 }
@@ -352,6 +340,7 @@ const App = () => {
                   description="Track a Confluence page with a Lines table (Line ID | Chapter | Character | Actor | Text | Terms) and a Glossary table (Term ID | Type | Name | Aliases)."
                 />
                 <TrackPageForm onTracked={(id) => load(id)} />
+                <SampleLoader defaultProjectKey={overview.settings.jiraProjectKey} onLoaded={(id) => load(id)} />
               </Stack>
             ) : (
               <Stack space="space.300">
@@ -374,7 +363,10 @@ const App = () => {
         </TabPanel>
         <TabPanel>
           <Box paddingBlock="space.200">
-            <SettingsPanel settings={overview.settings} onSaved={(s) => setOverview({ ...overview, settings: s })} />
+            <Stack space="space.400">
+              <SettingsPanel settings={overview.settings} onSaved={(next) => setOverview({ ...overview, settings: next })} />
+              <SampleLoader defaultProjectKey={overview.settings.jiraProjectKey} onLoaded={(id) => load(id)} />
+            </Stack>
           </Box>
         </TabPanel>
       </Tabs>

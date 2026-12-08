@@ -30,7 +30,6 @@ async function queryPrefix(prefix) {
   do {
     let q = kvs.query().where('key', WhereConditions.beginsWith(prefix)).limit(100);
     if (cursor) q = q.cursor(cursor);
-     
     const page = await q.getMany();
     out.push(...page.results);
     cursor = page.nextCursor;
@@ -40,7 +39,6 @@ async function queryPrefix(prefix) {
 
 async function batchSet(items) {
   for (let i = 0; i < items.length; i += BATCH) {
-     
     const result = await kvs.batchSet(items.slice(i, i + BATCH));
     if (result?.failedKeys?.length) {
       throw new Error(`Could not save ${result.failedKeys.length} records: ${result.failedKeys[0].error?.message}`);
@@ -50,7 +48,6 @@ async function batchSet(items) {
 
 async function batchDelete(keys) {
   for (let i = 0; i < keys.length; i += BATCH) {
-     
     await kvs.batchDelete(keys.slice(i, i + BATCH).map((key) => ({ key })));
   }
 }
@@ -90,6 +87,9 @@ export async function removeTrackedPage(pageId) {
   ];
   await batchDelete(keys);
   await kvs.delete(`rp:${keyPart(pageId)}`);
+  await kvs.delete(`dc:${keyPart(pageId)}`);
+  // Jira tasks stay in Jira; only RetakeRadar's link to them is forgotten.
+  await kvs.delete(`tk:${keyPart(pageId)}`);
   return pages;
 }
 
@@ -130,6 +130,33 @@ export async function setDecision(pageId, key, status, accountId) {
   return decisions;
 }
 
+// ---- decisions and Jira tasks ---------------------------------------------
+
+export async function getDecision(pageId) {
+  return kvs.get(`dc:${keyPart(pageId)}`);
+}
+
+export async function saveDecision(pageId, decision) {
+  await kvs.set(`dc:${keyPart(pageId)}`, decision);
+}
+
+/** groupKey → { issueKey, fingerprint } */
+export async function getTasks(pageId) {
+  return (await kvs.get(`tk:${keyPart(pageId)}`)) || {};
+}
+
+export async function saveTasks(pageId, tasks) {
+  await kvs.set(`tk:${keyPart(pageId)}`, tasks);
+  const items = Object.entries(tasks).map(([groupKey, t]) => ({
+    key: `ti:${keyPart(t.issueKey)}`, value: { pageId: String(pageId), groupKey },
+  }));
+  if (items.length) await batchSet(items);
+}
+
+export async function taskForIssue(issueKey) {
+  return kvs.get(`ti:${keyPart(issueKey)}`);
+}
+
 // ---- analysis (chunked JSON) ----------------------------------------------
 
 export async function saveAnalysis(pageId, analysis) {
@@ -157,7 +184,6 @@ export async function loadAnalysis(pageId) {
   if (!meta) return null;
   const parts = [];
   for (let n = 0; n < meta.chunks; n += 1) {
-     
     parts.push(await kvs.get(`${prefix}${n}`));
   }
   if (parts.some((p) => typeof p !== 'string')) return null; // mid-write; caller re-analyses

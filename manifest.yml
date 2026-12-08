@@ -1,5 +1,5 @@
 # RetakeRadar
-# Later phases add: jira:issuePanel, Jira scopes, rovo:agent + action modules, rovo:mcp.
+# Later phases add: rovo:agent + action modules, rovo:mcp.
 modules:
   confluence:globalPage:
     - key: retakeradar-dashboard
@@ -9,6 +9,14 @@ modules:
         function: resolver
       title: RetakeRadar
       route: retakeradar
+  jira:issuePanel:
+    - key: retakeradar-issue-panel
+      resource: issuepanel
+      render: native
+      resolver:
+        function: resolver
+      title: RetakeRadar
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
   trigger:
     - key: script-page-updated
       events:
@@ -29,6 +37,8 @@ modules:
 resources:
   - key: main
     path: src/frontend/index.jsx
+  - key: issuepanel
+    path: src/frontend/issue-panel.jsx
 app:
   runtime:
     name: nodejs24.x
@@ -43,3 +53,7 @@ permissions:
     - storage:app
     - read:page:confluence
     - read:confluence-content.summary
+    - write:page:confluence
+    - read:space:confluence
+    - read:jira-work
+    - write:jira-work

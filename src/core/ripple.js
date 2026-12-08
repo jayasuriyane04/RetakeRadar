@@ -59,6 +59,7 @@ export function findRipple({ lines, glossary, baselineTextOf, decisions = {} }) 
         lineId: line.id,
         chapter: line.chapter,
         character: line.character,
+        actor: line.actor,
         isQuest: line.isQuest,
         text: line.text,
         from: change.from,
