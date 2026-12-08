@@ -97,3 +97,47 @@ test('lines with no baseline, or no glossary, produce no ripple', () => {
   assert.deepEqual(findRipple({ lines, glossary, baselineTextOf: () => undefined }).changes, []);
   assert.deepEqual(findRipple({ lines, glossary: [], baselineTextOf: () => 'North gate.' }).candidates, []);
 });
+
+test('regression: re-recording only the primary audio keeps the ripple while other assets still hold old text', () => {
+  const lines = [
+    line('L1', '2', 'Meet me at the south gate at dawn.'),
+    line('L2', '2', 'The north gate? That is suicide.'),
+  ];
+  // audio:en re-recorded from the new text; the French dub still has the old text.
+  const assets = { L1: ['Meet me at the south gate at dawn.', 'Meet me at the north gate at dawn.'] };
+  const { candidates } = findRipple({ lines, glossary, baselineTextOf: (id) => assets[id] });
+  assert.deepEqual(candidates.map((c) => c.lineId), ['L2']);
+});
+
+test('confirmed contradictions persist after the edit is fully recorded, until the line is rewritten or the edit reverted', () => {
+  const key = rippleKey('L2', 'T-NG', 'T-SG');
+  const decisions = { [key]: { status: 'confirmed' } };
+  const recorded = (id) => (id === 'L1' ? ['Meet me at the south gate at dawn.'] : undefined);
+
+  const kept = findRipple({
+    lines: [line('L1', '2', 'Meet me at the south gate at dawn.'), line('L2', '2', 'The north gate? That is suicide.')],
+    glossary, baselineTextOf: recorded, decisions,
+  }).candidates;
+  assert.equal(kept.length, 1);
+  assert.equal(kept[0].status, 'confirmed');
+  assert.deepEqual(kept[0].sources, []);
+  assert.equal(kept[0].to.id, 'T-SG');
+
+  const rewritten = findRipple({
+    lines: [line('L1', '2', 'Meet me at the south gate at dawn.'), line('L2', '2', 'The south gate? That is suicide.')],
+    glossary, baselineTextOf: recorded, decisions,
+  }).candidates;
+  assert.deepEqual(rewritten, [], 'rewritten line no longer uses the old term');
+
+  const reverted = findRipple({
+    lines: [line('L1', '2', 'Meet me at the north gate at dawn.'), line('L2', '2', 'The north gate? That is suicide.')],
+    glossary, baselineTextOf: (id) => (id === 'L1' ? ['Meet me at the north gate at dawn.'] : undefined), decisions,
+  }).candidates;
+  assert.deepEqual(reverted, [], 'after a revert the new term is gone, so nothing contradicts');
+
+  const dismissed = findRipple({
+    lines: [line('L1', '2', 'Meet me at the south gate at dawn.'), line('L2', '2', 'The north gate? That is suicide.')],
+    glossary, baselineTextOf: recorded, decisions: { [key]: { status: 'dismissed' } },
+  }).candidates;
+  assert.deepEqual(dismissed, []);
+});

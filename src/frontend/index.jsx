@@ -136,7 +136,7 @@ function RippleTable({ candidates, busy, onSet }) {
       { key: c.lineId, content: c.lineId },
       { key: 'who', content: c.isQuest ? `Ch. ${c.chapter} · quest objective` : `Ch. ${c.chapter} · ${c.character}` },
       { key: 'text', content: c.text },
-      { key: 'change', content: `${c.from.name} → ${c.to ? c.to.name : '(removed)'} in ${c.sources.join(', ')}` },
+      { key: 'change', content: `${c.from.name} → ${c.to ? c.to.name : '(removed)'} in ${c.sources.length ? c.sources.join(', ') : 'an earlier edit'}` },
       { key: c.status, content: <RippleLozenge status={c.status} /> },
       {
         key: 'act',

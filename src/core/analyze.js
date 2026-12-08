@@ -116,7 +116,7 @@ export function analyzeScript({ parsed, baselines = {}, languages, primary, deci
   const ripple = findRipple({
     lines: parsed.lines,
     glossary: parsed.glossary,
-    baselineTextOf: (id) => referenceBaseline(baselines[id], primary),
+    baselineTextOf: (id) => Object.values(baselines[id]?.assets || {}).map((x) => x.text),
     decisions,
   });
 

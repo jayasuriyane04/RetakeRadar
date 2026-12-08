@@ -15,7 +15,8 @@ export function rippleKey(candidateLineId, fromTermId, toTermId) {
  * @param {object} args
  * @param {Array} args.lines parsed current lines
  * @param {Array} args.glossary parsed glossary
- * @param {(lineId:string)=>string|undefined} args.baselineTextOf reference baseline per line
+ * @param {(lineId:string)=>string|string[]|undefined} args.baselineTextOf recorded text(s) per line:
+ *   every distinct asset baseline, so an edit still counts while any asset is behind
  * @param {Record<string,{status:string}>} [args.decisions] remembered confirm/dismiss decisions
  */
 export function findRipple({ lines, glossary, baselineTextOf, decisions = {} }) {
@@ -27,18 +28,24 @@ export function findRipple({ lines, glossary, baselineTextOf, decisions = {} }) 
 
   // 1. Term replacements in edited lines.
   const changes = [];
+  const seenChange = new Set();
   for (const line of lines) {
-    const before = baselineTextOf(line.id);
-    if (typeof before !== 'string') continue;
-    if (classify(before, line.text).kind !== CHANGE.RETAKE) continue;
-    const oldTerms = matcher.find(before);
+    const raw = baselineTextOf(line.id);
+    const befores = [...new Set((Array.isArray(raw) ? raw : [raw]).filter((t) => typeof t === 'string'))];
     const newTerms = matcher.find(line.text);
-    const removed = oldTerms.filter((t) => !newTerms.includes(t));
-    const added = newTerms.filter((t) => !oldTerms.includes(t));
-    for (const fromId of removed) {
-      const from = termInfo(fromId);
-      const toId = added.find((a) => matcher.term(a).type === from.type) || null;
-      changes.push({ lineId: line.id, chapter: line.chapter, from, to: termInfo(toId) });
+    for (const before of befores) {
+      if (classify(before, line.text).kind !== CHANGE.RETAKE) continue;
+      const oldTerms = matcher.find(before);
+      const removed = oldTerms.filter((t) => !newTerms.includes(t));
+      const added = newTerms.filter((t) => !oldTerms.includes(t));
+      for (const fromId of removed) {
+        const from = termInfo(fromId);
+        const toId = added.find((a) => matcher.term(a).type === from.type) || null;
+        const id = `${line.id}|${fromId}|${toId || '-'}`;
+        if (seenChange.has(id)) continue;
+        seenChange.add(id);
+        changes.push({ lineId: line.id, chapter: line.chapter, from, to: termInfo(toId) });
+      }
     }
   }
 
@@ -68,6 +75,33 @@ export function findRipple({ lines, glossary, baselineTextOf, decisions = {} }) 
         status: decisions[key]?.status || RIPPLE_STATUS.OPEN,
       });
     }
+  }
+
+  // 3. A confirmed contradiction stays until its line is rewritten (or dismissed),
+  //    even after the edit that caused it has been fully re-recorded, as long as
+  //    the replacement term is still used elsewhere in the chapter (a revert clears it).
+  for (const [key, decision] of Object.entries(decisions)) {
+    if (decision?.status !== RIPPLE_STATUS.CONFIRMED || candidates.has(key)) continue;
+    const [lineId, fromId, toId] = key.split('|');
+    const line = lines.find((l) => l.id === lineId);
+    const from = termInfo(fromId);
+    const to = termInfo(toId === '-' ? null : toId);
+    if (!line || !from || !to || !matcher.find(line.text).includes(fromId)) continue;
+    const toStillUsed = lines.some((l) => l.id !== lineId && l.chapter === line.chapter && matcher.find(l.text).includes(to.id));
+    if (!toStillUsed) continue;
+    candidates.set(key, {
+      key,
+      lineId,
+      chapter: line.chapter,
+      character: line.character,
+      actor: line.actor,
+      isQuest: line.isQuest,
+      text: line.text,
+      from,
+      to,
+      sources: [],
+      status: RIPPLE_STATUS.CONFIRMED,
+    });
   }
 
   return { changes, candidates: [...candidates.values()] };

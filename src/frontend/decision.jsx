@@ -89,6 +89,10 @@ function nextAction(analysis, view) {
     return 'Decide: keep the edit (and assign the retakes) or revert it.';
   }
   if (openTasks.length) return `Record the ${openTasks.length} retake task${openTasks.length > 1 ? 's' : ''} in Jira, then mark them as recorded.`;
+  const stale = s.assets.retake + s.assets.new;
+  if (stale > 0) {
+    return `${stale} asset${stale > 1 ? 's do' : ' does'} not match the script and ${stale > 1 ? 'have' : 'has'} no open retake task. Assign retakes, or mark ${stale > 1 ? 'them' : 'it'} as recorded if the existing recording is still right.`;
+  }
   if (s.assets.review > 0) return 'Check the punctuation changes marked "Review" with the voice director.';
   return 'Nothing to do. The script and its recordings match.';
 }
