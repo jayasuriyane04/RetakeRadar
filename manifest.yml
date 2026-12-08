@@ -25,6 +25,7 @@ app:
       required: true
     jira:
       required: false
+  id: ari:cloud:ecosystem::app/51e0e9b8-aa03-4532-9826-82fd40d380ef
 permissions:
   scopes:
     - storage:app
