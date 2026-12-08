@@ -155,8 +155,9 @@ export async function createIssue({ projectKey, summary, description, labels, du
   return created.key;
 }
 
-export async function updateIssue(key, { summary, description }) {
-  await jira(route`/rest/api/3/issue/${key}`, { method: 'PUT', body: { fields: { summary, description } } });
+export async function updateIssue(key, { summary, description, dueDate }) {
+  const fields = { summary, description, ...(dueDate ? { duedate: dueDate } : {}) };
+  await jira(route`/rest/api/3/issue/${key}`, { method: 'PUT', body: { fields } });
 }
 
 export async function addComment(key, message) {

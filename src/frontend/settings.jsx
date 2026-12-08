@@ -76,6 +76,7 @@ export function SampleLoader({ defaultProjectKey, onLoaded }) {
         {state.busy ? 'Creating sample…' : 'Load sample game'}
       </Button>
       {state.error && <SectionMessage appearance="error" title="Could not load the sample"><Text>{state.error.message}</Text></SectionMessage>}
+      {state.done && !state.done.jiraError && <SectionMessage appearance="success" title="Sample loaded"><Text>{`Created ${state.done.title || 'the Emberfall page'}${state.done.issues ? ` and ${state.done.issues.length} linked Jira issues` : ''}. Open Script pages to try it.`}</Text></SectionMessage>}
       {state.done?.jiraError && <SectionMessage appearance="warning" title="Sample page created, Jira issues skipped"><Text>{state.done.jiraError}</Text></SectionMessage>}
     </Stack>
   );

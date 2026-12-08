@@ -300,6 +300,7 @@ const App = () => {
   const [overview, setOverview] = useState(null);
   const [error, setError] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [tab, setTab] = useState(0);
 
   const load = useCallback(async (select) => {
     setError(null);
@@ -326,7 +327,7 @@ const App = () => {
         <Heading size="large">RetakeRadar</Heading>
         <Text>What a script change breaks before it ships: stale audio, dubs and subtitles, and lines that may now contradict it.</Text>
       </Stack>
-      <Tabs id="main-tabs">
+      <Tabs id="main-tabs" selected={tab} onChange={setTab}>
         <TabList>
           <Tab>Script pages</Tab>
           <Tab>Settings</Tab>
@@ -340,7 +341,7 @@ const App = () => {
                   description="Track a Confluence page with a Lines table (Line ID | Chapter | Character | Actor | Text | Terms) and a Glossary table (Term ID | Type | Name | Aliases)."
                 />
                 <TrackPageForm onTracked={(id) => load(id)} />
-                <SampleLoader defaultProjectKey={overview.settings.jiraProjectKey} onLoaded={(id) => load(id)} />
+                <SampleLoader defaultProjectKey={overview.settings.jiraProjectKey} onLoaded={(id) => { setTab(0); load(id); }} />
               </Stack>
             ) : (
               <Stack space="space.300">
@@ -365,7 +366,7 @@ const App = () => {
           <Box paddingBlock="space.200">
             <Stack space="space.400">
               <SettingsPanel settings={overview.settings} onSaved={(next) => setOverview({ ...overview, settings: next })} />
-              <SampleLoader defaultProjectKey={overview.settings.jiraProjectKey} onLoaded={(id) => load(id)} />
+              <SampleLoader defaultProjectKey={overview.settings.jiraProjectKey} onLoaded={(id) => { setTab(0); load(id); }} />
             </Stack>
           </Box>
         </TabPanel>

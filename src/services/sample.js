@@ -33,12 +33,25 @@ export async function loadSample({ spaceId, projectKey, accountId }) {
   let jiraError = null;
   if (projectKey) {
     try {
+      // Reuse sample issues from an earlier load so the linked work isn't duplicated.
+      const existing = await jira.searchIssues(
+        `project = "${projectKey}" AND labels = rr-sample ORDER BY created DESC`, ['summary'], 100,
+      );
+      const bySummary = new Map();
+      for (const i of existing) if (!bySummary.has(i.fields.summary)) bySummary.set(i.fields.summary, i.key);
       for (const spec of SAMPLE_ISSUES) {
+        const dueDate = spec.dueInDays === undefined ? undefined : isoDateIn(spec.dueInDays);
+        const found = bySummary.get(spec.summary);
+        if (found) {
+          if (dueDate) await jira.updateIssue(found, { dueDate });
+          issues.push(found);
+          continue;
+        }
         const key = await jira.createIssue({
           projectKey,
           summary: spec.summary,
           labels: [...spec.labels, 'rr-sample'],
-          dueDate: spec.dueInDays === undefined ? undefined : isoDateIn(spec.dueInDays),
+          dueDate,
           description: {
             type: 'doc', version: 1,
             content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Sample issue created by RetakeRadar for the Emberfall demo.' }] }],
