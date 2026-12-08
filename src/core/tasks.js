@@ -74,7 +74,7 @@ export function planTasks({ lines, candidates = [], settings, pageId, pageTitle 
     if (c.status !== 'confirmed') continue;
     const item = {
       lineId: c.lineId, character: c.character, oldText: c.text, newText: null, reason: 'contradiction',
-      note: `Still says "${c.from.name}"; changed to ${c.to ? `"${c.to.name}"` : 'something else'} in ${c.sources.join(', ')}. Rewrite pending.`,
+      note: `Still says "${c.from.name}"; changed to ${c.to ? `"${c.to.name}"` : 'something else'} in ${c.sources.length ? c.sources.join(', ') : 'an earlier edit'}. Rewrite pending.`,
     };
     for (const key of assetKeysFor({ actor: c.actor, isQuest: c.isQuest }, languages, primary)) {
       const { type, lang } = splitAssetKey(key);

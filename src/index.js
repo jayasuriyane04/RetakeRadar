@@ -171,3 +171,6 @@ define('markTaskRecorded', async (_payload, context) => {
 });
 
 export const handler = resolver.getDefinitions();
+
+// Rovo actions / MCP tools (read-only).
+export { checkChapterReadiness, explainChangeImpact, planRecordingSession } from './services/agent.js';

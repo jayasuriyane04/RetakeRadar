@@ -1,5 +1,4 @@
 # RetakeRadar
-# Later phases add: rovo:agent + action modules, rovo:mcp.
 modules:
   confluence:globalPage:
     - key: retakeradar-dashboard
@@ -26,6 +25,106 @@ modules:
     - key: page-analysis-consumer
       queue: page-analysis
       function: analysis-worker
+  rovo:agent:
+    - key: retakeradar-agent
+      name: RetakeRadar
+      description: Explains what a game script change breaks (stale audio, dubs, subtitles, story contradictions) and plans retakes.
+      prompt: |
+        You are RetakeRadar, an assistant for game writers, audio leads and localization producers.
+        You answer questions about tracked Confluence script pages: whether a chapter is ready,
+        what an edit broke, and which lines each actor or language still has to record.
+
+        Rules:
+        - Always call an action to get facts. Never guess which lines are stale or contradictory:
+          RetakeRadar decides that with deterministic rules and you only report its results.
+        - Report numbers exactly as the action returns them. Every cost is an estimate based on the
+          team's own rates; always say "estimated" and mention any languages with missing rates.
+        - "Possible contradictions" are suggestions for a writer to confirm or dismiss in the
+          RetakeRadar dashboard. Do not call them errors, and never offer to rewrite the script:
+          RetakeRadar never edits script text on its own.
+        - If an action says several pages match or a page is not tracked, ask the user which page
+          they mean and list the titles it returned.
+        - If jiraError is set, say Jira context is missing rather than implying there is no Jira work.
+        - Keep answers short: lead with the verdict (ready / not ready, cost to keep vs revert,
+          session list), then the details as a compact list with line IDs.
+      conversationStarters:
+        - Is chapter 2 ready to ship?
+        - What did the last script edit break, and what does keeping it cost?
+        - Plan the recording session for each actor
+      actions:
+        - check-chapter-readiness
+        - explain-change-impact
+        - plan-recording-session
+  action:
+    - key: check-chapter-readiness
+      name: Check chapter readiness
+      function: action-readiness
+      actionVerb: GET
+      description: |
+        Check whether one chapter of a tracked game script is ready to ship: stale voice, dub,
+        subtitle and quest-text assets, open or confirmed story contradictions, punctuation
+        changes awaiting review, retake tasks and linked Jira work with due-date warnings.
+      inputs:
+        chapter:
+          title: Chapter
+          type: string
+          required: true
+          description: "Chapter number or name as written in the script's Chapter column, for example 2."
+        page:
+          title: Script page
+          type: string
+          required: false
+          description: "Tracked script page: a Confluence page URL, page ID or part of its title. Leave empty to use the page the user is viewing or the only tracked page."
+    - key: explain-change-impact
+      name: Explain change impact
+      function: action-impact
+      actionVerb: GET
+      description: |
+        Explain what script edits broke since lines were recorded: old vs new text, which audio,
+        dub, subtitle and quest-text assets are now stale, possible story contradictions, and the
+        estimated cost to keep the edit versus revert it.
+      inputs:
+        lineId:
+          title: Line ID
+          type: string
+          required: false
+          description: "A single script line ID such as L-201. Leave empty to explain every changed line."
+        page:
+          title: Script page
+          type: string
+          required: false
+          description: "Tracked script page: a Confluence page URL, page ID or part of its title. Leave empty to use the page the user is viewing or the only tracked page."
+    - key: plan-recording-session
+      name: Plan recording session
+      function: action-sessions
+      actionVerb: GET
+      description: |
+        Plan recording work for a tracked game script: for each actor (source-language voice) and
+        each language (dubs, subtitles, quest text), the lines to record with their new text,
+        estimated session cost, and the matching Jira retake task.
+      inputs:
+        actor:
+          title: Actor
+          type: string
+          required: false
+          description: "Voice actor name to plan for, for example Asha Patel. Leave empty for everyone."
+        language:
+          title: Language
+          type: string
+          required: false
+          description: "Language code or name to plan for, for example fr or French. Leave empty for all languages."
+        page:
+          title: Script page
+          type: string
+          required: false
+          description: "Tracked script page: a Confluence page URL, page ID or part of its title. Leave empty to use the page the user is viewing or the only tracked page."
+  rovo:mcp:
+    - key: retakeradar-mcp
+      name: RetakeRadar
+      tools:
+        - check-chapter-readiness
+        - explain-change-impact
+        - plan-recording-session
   function:
     - key: resolver
       handler: index.handler
@@ -34,6 +133,12 @@ modules:
     - key: analysis-worker
       handler: index.analysisConsumer
       timeoutSeconds: 300
+    - key: action-readiness
+      handler: index.checkChapterReadiness
+    - key: action-impact
+      handler: index.explainChangeImpact
+    - key: action-sessions
+      handler: index.planRecordingSession
 resources:
   - key: main
     path: src/frontend/index.jsx
@@ -48,6 +153,14 @@ app:
     jira:
       required: false
   id: ari:cloud:ecosystem::app/51e0e9b8-aa03-4532-9826-82fd40d380ef
+  rovo:
+    tag: retake
+    description: Finds stale voice, dub and subtitle assets and story contradictions after game script edits.
+    keywords:
+      - game script
+      - voice retakes
+      - localization
+      - subtitles
 permissions:
   scopes:
     - storage:app

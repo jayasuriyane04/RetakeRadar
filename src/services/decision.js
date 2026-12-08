@@ -11,7 +11,7 @@ import * as jira from './jira.js';
 
 const pageUrlOf = (page) => (page.base && page.webui ? `${page.base}${page.webui}` : null);
 
-function affected(analysis) {
+export function affected(analysis) {
   const lineIds = new Set();
   const chapters = new Set();
   const termIds = new Set();
@@ -32,7 +32,7 @@ function affected(analysis) {
   return { lineIds: [...lineIds], chapters: [...chapters], termIds: [...termIds] };
 }
 
-async function taskStatuses(pageId) {
+export async function taskStatuses(pageId) {
   const tasks = await store.getTasks(pageId);
   const entries = Object.entries(tasks);
   const results = await Promise.all(entries.map(async ([groupKey, t]) => {
