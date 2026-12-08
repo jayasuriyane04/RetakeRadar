@@ -1,7 +1,5 @@
-# RetakeRadar — Phase 1 skeleton.
-# `app.id` is written by `forge register` (run it after `forge login`).
-# Later phases add: page-update trigger + async consumer, jira:issuePanel,
-# rovo:agent + action modules, rovo:mcp, and the Jira write scope.
+# RetakeRadar
+# Later phases add: jira:issuePanel, Jira scopes, rovo:agent + action modules, rovo:mcp.
 modules:
   confluence:globalPage:
     - key: retakeradar-dashboard
@@ -11,9 +9,23 @@ modules:
         function: resolver
       title: RetakeRadar
       route: retakeradar
+  trigger:
+    - key: script-page-updated
+      events:
+        - avi:confluence:updated:page
+      function: page-event
+  consumer:
+    - key: page-analysis-consumer
+      queue: page-analysis
+      function: analysis-worker
   function:
     - key: resolver
       handler: index.handler
+    - key: page-event
+      handler: index.onPageEvent
+    - key: analysis-worker
+      handler: index.analysisConsumer
+      timeoutSeconds: 300
 resources:
   - key: main
     path: src/frontend/index.jsx
@@ -30,3 +42,4 @@ permissions:
   scopes:
     - storage:app
     - read:page:confluence
+    - read:confluence-content.summary

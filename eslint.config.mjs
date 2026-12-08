@@ -13,7 +13,7 @@ export default [
     },
     rules: {
       // JSX identifiers are not tracked without the React plugin.
-      'no-unused-vars': ['error', { varsIgnorePattern: '^(React|[A-Z])' }],
+      'no-unused-vars': ['error', { varsIgnorePattern: '^(React|[A-Z])', ignoreRestSiblings: true }],
     },
   },
 ];
