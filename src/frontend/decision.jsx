@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Box, Button, DynamicTable, Heading, Inline, Link, Lozenge, Modal, ModalBody, ModalFooter, ModalHeader,
+  Box, Button, DynamicTable, Heading, Inline, Link, List, ListItem, Lozenge, Modal, ModalBody, ModalFooter, ModalHeader,
   ModalTitle, ModalTransition, SectionMessage, Spinner, Stack, Text,
  xcss,
 } from '@forge/react';
@@ -53,7 +53,7 @@ function CostTable({ side, currency, languages }) {
 
 function LinkedWork({ linked }) {
   if (!linked.length) {
-    return <Text color="color.text.subtlest">No Jira issues are labelled with the affected lines (line-…), chapters (chapter-…) or terms (term-…).</Text>;
+    return <Text color="color.text.subtlest">No linked issues. Label Jira issues line-…, chapter-… or term-… to show them here.</Text>;
   }
   const head = {
     cells: [
@@ -94,7 +94,7 @@ function nextAction(analysis, view) {
     return `${stale} asset${stale > 1 ? 's do' : ' does'} not match the script and ${stale > 1 ? 'have' : 'has'} no open retake task. Assign retakes, or mark ${stale > 1 ? 'them' : 'it'} as recorded if the existing recording is still right.`;
   }
   if (s.assets.review > 0) return 'Check the punctuation changes marked "Review" with the voice director.';
-  return 'Nothing to do. The script and its recordings match.';
+  return null;
 }
 
 export function DecisionPanel({ pageId, analysis, view, loading, error, onChanged }) {
@@ -131,12 +131,16 @@ export function DecisionPanel({ pageId, analysis, view, loading, error, onChange
 
   const missing = [...new Set([...cost.keep.missingRates, ...cost.revert.missingRates])];
   const nothingToDecide = cost.keep.lines.length === 0 && cost.revert.lines.length === 0;
+  const next = nextAction(analysis, view);
+  const showTasks = view.tasks.length > 0 || view.planned.length > 0;
 
   return (
     <Stack space="space.200">
-      <SectionMessage appearance="information" title="Next action">
-        <Text>{nextAction(analysis, view)}</Text>
-      </SectionMessage>
+      {next && (
+        <SectionMessage appearance="information" title="Next action">
+          <Text>{next}</Text>
+        </SectionMessage>
+      )}
 
       {!nothingToDecide && (
         <Inline space="space.300" shouldWrap alignBlock="start">
@@ -166,11 +170,13 @@ export function DecisionPanel({ pageId, analysis, view, loading, error, onChange
           </Box>
         </Inline>
       )}
-      <Text size="small" color="color.text.subtlest">
-        Estimate only: session fee per voice + rate per line × lines, per language, using the rates in Settings.
-        {cost.reviewLines ? ` ${cost.reviewLines} line(s) with punctuation changes are listed for review and not costed.` : ''}
-      </Text>
-      {missing.length > 0 && (
+      {!nothingToDecide && (
+        <Text size="small" color="color.text.subtlest">
+          Estimates use the rates in Settings: session fee per voice + rate per line × lines, per language.
+          {cost.reviewLines ? ` ${cost.reviewLines} line(s) with punctuation changes are listed for review and not costed.` : ''}
+        </Text>
+      )}
+      {!nothingToDecide && missing.length > 0 && (
         <SectionMessage appearance="warning" title="Rates missing">
           <Text>{`No rates set for ${missing.join(', ')}, so those languages count as 0. Add them in Settings.`}</Text>
         </SectionMessage>
@@ -190,26 +196,31 @@ export function DecisionPanel({ pageId, analysis, view, loading, error, onChange
         </SectionMessage>
       )}
 
-      <Stack space="space.100">
-        <Heading size="small">Retake tasks</Heading>
-        {view.tasks.length ? (
-          <Stack space="space.050">
-            {view.tasks.map((t) => (
-              <Inline key={t.issueKey} space="space.100" alignBlock="center">
-                <Link href={`/browse/${t.issueKey}`} openNewTab>{t.issueKey}</Link>
-                <Text>{t.summary}</Text>
-                <Lozenge appearance={t.statusCategory === 'done' ? 'success' : 'inprogress'}>{t.status}</Lozenge>
-              </Inline>
-            ))}
-          </Stack>
-        ) : (
-          <Text color="color.text.subtlest">
-            {view.planned.length
-              ? `Keeping the edit creates ${view.planned.length} task${view.planned.length > 1 ? 's' : ''} in ${view.jiraProjectKey || '(choose a project in Settings)'}: ${view.planned.map((p) => p.summary).join('; ')}.`
-              : 'No retake tasks needed.'}
-          </Text>
-        )}
-      </Stack>
+      {showTasks && (
+        <Stack space="space.100">
+          <Heading size="small">Retake tasks</Heading>
+          {view.tasks.length ? (
+            <Stack space="space.075">
+              {view.tasks.map((t) => (
+                <Inline key={t.issueKey} space="space.100" alignBlock="center">
+                  <Lozenge appearance={t.statusCategory === 'done' ? 'success' : 'inprogress'}>{t.status}</Lozenge>
+                  <Link href={`/browse/${t.issueKey}`} openNewTab>{t.issueKey}</Link>
+                  <Text>{t.summary}</Text>
+                </Inline>
+              ))}
+            </Stack>
+          ) : (
+            <Stack space="space.075">
+              <Text color="color.text.subtlest">
+                {`Keeping the edit creates ${view.planned.length} task${view.planned.length > 1 ? 's' : ''} in ${view.jiraProjectKey || 'Jira (choose a project in Settings)'}:`}
+              </Text>
+              <List type="unordered">
+                {view.planned.map((p) => <ListItem key={p.summary}><Text>{p.summary}</Text></ListItem>)}
+              </List>
+            </Stack>
+          )}
+        </Stack>
+      )}
 
       <Stack space="space.100">
         <Heading size="small">Linked Jira work</Heading>

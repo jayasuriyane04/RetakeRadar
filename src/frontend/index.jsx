@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import ForgeReconciler, {
   Badge, Box, Button, ButtonGroup, DynamicTable, EmptyState, Heading, Inline, Label, Link,
   List, ListItem, SectionMessage, Select, Spinner, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield,
+  xcss,
 } from '@forge/react';
 import { call } from './api';
 import { DiffText, KindLozenge, RippleLozenge, assetSummary } from './components';
@@ -9,6 +10,8 @@ import { DecisionPanel } from './decision';
 import { SampleLoader, SettingsPanel } from './settings';
 
 const ALL = { label: 'All', value: '' };
+const filterBox = xcss({ minWidth: '160px' });
+const pickerBox = xcss({ minWidth: '360px' });
 const toOptions = (values, label = (v) => v) => [ALL, ...values.map((v) => ({ label: label(v), value: v }))];
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : '—');
 
@@ -27,7 +30,7 @@ function ErrorBox({ error, onRetry }) {
   );
 }
 
-function TrackPageForm({ onTracked }) {
+function TrackPageForm({ onTracked, onCancel }) {
   const [ref, setRef] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -52,6 +55,7 @@ function TrackPageForm({ onTracked }) {
         <Button appearance="primary" isDisabled={busy || !ref.trim()} onClick={submit}>
           {busy ? 'Reading page…' : 'Track page'}
         </Button>
+        {onCancel && <Button appearance="subtle" onClick={onCancel}>Cancel</Button>}
       </Inline>
       <Text size="small" color="color.text.subtlest">The current text is taken as already recorded. Later edits are compared with it.</Text>
       <ErrorBox error={error} />
@@ -61,13 +65,21 @@ function TrackPageForm({ onTracked }) {
 
 function Summary({ analysis }) {
   const s = analysis.summary;
+  const items = [
+    { n: s.assets.retake, label: (n) => (n === 1 ? 'asset needs a retake' : 'assets need a retake'), appearance: 'removed' },
+    { n: s.ripple.open, label: (n) => (n === 1 ? 'possible contradiction' : 'possible contradictions'), appearance: 'important' },
+    { n: s.assets.review, label: () => 'to review', appearance: 'primary' },
+    { n: s.assets.new, label: () => 'not recorded', appearance: 'default' },
+    { n: s.assets.removed, label: () => 'removed', appearance: 'default' },
+  ].filter((i) => i.n > 0);
   return (
-    <Inline space="space.200" shouldWrap alignBlock="center">
-      <Inline space="space.050" alignBlock="center"><Badge appearance="removed">{s.assets.retake}</Badge><Text>assets need a retake</Text></Inline>
-      <Inline space="space.050" alignBlock="center"><Badge appearance="primary">{s.assets.review}</Badge><Text>to review</Text></Inline>
-      <Inline space="space.050" alignBlock="center"><Badge>{s.assets.new}</Badge><Text>not recorded</Text></Inline>
-      <Inline space="space.050" alignBlock="center"><Badge>{s.assets.removed}</Badge><Text>removed</Text></Inline>
-      <Inline space="space.050" alignBlock="center"><Badge appearance="important">{s.ripple.open}</Badge><Text>possible contradictions</Text></Inline>
+    <Inline space="space.300" shouldWrap alignBlock="center">
+      {items.map((i) => (
+        <Inline key={i.label(2)} space="space.075" alignBlock="center">
+          <Badge appearance={i.appearance}>{i.n}</Badge>
+          <Text>{i.label(i.n)}</Text>
+        </Inline>
+      ))}
     </Inline>
   );
 }
@@ -154,7 +166,7 @@ function RippleTable({ candidates, busy, canEdit, onSet }) {
   return (
     <Stack space="space.100">
       <Text size="small" color="color.text.subtlest">
-        A glossary term was replaced in one line, but these lines in the same chapter still use the old term. RetakeRadar never edits the script; confirm the ones that need rewriting.
+        These lines in the same chapter still use a term that was replaced elsewhere. Confirm the ones that need rewriting; RetakeRadar never edits the script itself.
       </Text>
       <DynamicTable
         head={head}
@@ -219,6 +231,7 @@ function PageView({ pageId, onUntracked }) {
   }
 
   const s = analysis.summary;
+  const hasDetails = (analysis.lines || []).length > 0 || (analysis.ripple?.candidates || []).length > 0;
   // Story decisions need edit rights on the page; unknown until the decision view loads.
   const canEdit = decision.view?.canEdit === true;
   const untrack = async () => {
@@ -241,23 +254,25 @@ function PageView({ pageId, onUntracked }) {
             Version {analysis.version} · {s.totalLines} lines · checked {when(analysis.analyzedAt)}
           </Text>
         </Stack>
-        <ButtonGroup label="Page actions">
+        <Inline space="space.150" alignBlock="center">
           {analysis.webui && <Link href={`/wiki${analysis.webui}`} openNewTab>Open page</Link>}
-          <Button isDisabled={busy} onClick={() => run('rescan')}>{busy ? 'Working…' : 'Re-scan now'}</Button>
-          <Button isDisabled={busy || !s.needsAction} onClick={() => run('markRecorded')}>Mark all as recorded</Button>
-          <Button appearance="subtle" isDisabled={busy || !canEdit} onClick={untrack}>Stop tracking</Button>
-        </ButtonGroup>
+          <ButtonGroup label="Page actions">
+            <Button isDisabled={busy} onClick={() => run('rescan')}>{busy ? 'Working…' : 'Re-scan'}</Button>
+            {s.needsAction && <Button isDisabled={busy} onClick={() => run('markRecorded')}>Mark all as recorded</Button>}
+            {canEdit && <Button appearance="subtle" isDisabled={busy} onClick={untrack}>Stop tracking</Button>}
+          </ButtonGroup>
+        </Inline>
       </Inline>
       <ErrorBox error={error} />
       {decision.view && !canEdit && (
         <SectionMessage appearance="information" title="View only">
-          <Text>You can mark lines as recorded, but confirming contradictions, keeping or reverting edits and stopping tracking need edit permission on this script page.</Text>
+          <Text>You can mark lines as recorded. Story decisions, keep and revert need edit permission on this script page.</Text>
         </SectionMessage>
       )}
       <Issues issues={analysis.issues} />
       {s.needsAction ? <Summary analysis={analysis} /> : (
         <SectionMessage appearance="success" title="Everything is up to date">
-          <Text>No recorded asset is stale and no contradictions are open.</Text>
+          <Text>Every recorded asset matches the script and no contradictions are open.</Text>
         </SectionMessage>
       )}
       <DecisionPanel
@@ -268,37 +283,43 @@ function PageView({ pageId, onUntracked }) {
         error={decision.error}
         onChanged={(view) => { setDecision({ view, loading: false, error: null }); run('getAnalysis'); }}
       />
-      <Heading size="small">Details</Heading>
-      <Inline space="space.200" shouldWrap>
-        <Box>
-          <Label labelFor="f-chapter">Chapter</Label>
-          <Select inputId="f-chapter" options={toOptions(s.chapters, (c) => `Chapter ${c}`)} onChange={(o) => setFilters({ ...filters, chapter: o?.value || '' })} />
-        </Box>
-        <Box>
-          <Label labelFor="f-lang">Language</Label>
-          <Select inputId="f-lang" options={toOptions(s.languages)} onChange={(o) => setFilters({ ...filters, lang: o?.value || '' })} />
-        </Box>
-        <Box>
-          <Label labelFor="f-actor">Actor</Label>
-          <Select inputId="f-actor" options={toOptions(s.actors)} onChange={(o) => setFilters({ ...filters, actor: o?.value || '' })} />
-        </Box>
-      </Inline>
-      <Tabs id="page-tabs">
-        <TabList>
-          <Tab>{`What changed (${lines.length})`}</Tab>
-          <Tab>{`Possible contradictions (${candidates.filter((c) => c.status === 'open').length})`}</Tab>
-        </TabList>
-        <TabPanel>
-          <Box paddingBlock="space.200">
-            <ChangesTable lines={lines} busy={busy} onMark={(lineIds) => run('markRecorded', { lineIds })} />
-          </Box>
-        </TabPanel>
-        <TabPanel>
-          <Box paddingBlock="space.200">
-            <RippleTable candidates={candidates} busy={busy} canEdit={canEdit} onSet={(key, status) => run('setRippleStatus', { key, status })} />
-          </Box>
-        </TabPanel>
-      </Tabs>
+      {hasDetails && (
+        <Stack space="space.150">
+          <Inline spread="space-between" alignBlock="end" shouldWrap>
+            <Heading size="small">Lines</Heading>
+            <Inline space="space.150" shouldWrap>
+              <Box xcss={filterBox}>
+                <Label labelFor="f-chapter">Chapter</Label>
+                <Select inputId="f-chapter" options={toOptions(s.chapters, (c) => `Chapter ${c}`)} placeholder="All" onChange={(o) => setFilters({ ...filters, chapter: o?.value || '' })} />
+              </Box>
+              <Box xcss={filterBox}>
+                <Label labelFor="f-lang">Language</Label>
+                <Select inputId="f-lang" options={toOptions(s.languages)} placeholder="All" onChange={(o) => setFilters({ ...filters, lang: o?.value || '' })} />
+              </Box>
+              <Box xcss={filterBox}>
+                <Label labelFor="f-actor">Actor</Label>
+                <Select inputId="f-actor" options={toOptions(s.actors)} placeholder="All" onChange={(o) => setFilters({ ...filters, actor: o?.value || '' })} />
+              </Box>
+            </Inline>
+          </Inline>
+          <Tabs id="page-tabs">
+            <TabList>
+              <Tab>{`What changed (${lines.length})`}</Tab>
+              <Tab>{`Possible contradictions (${candidates.filter((c) => c.status === 'open').length})`}</Tab>
+            </TabList>
+            <TabPanel>
+              <Box paddingBlock="space.200">
+                <ChangesTable lines={lines} busy={busy} onMark={(lineIds) => run('markRecorded', { lineIds })} />
+              </Box>
+            </TabPanel>
+            <TabPanel>
+              <Box paddingBlock="space.200">
+                <RippleTable candidates={candidates} busy={busy} canEdit={canEdit} onSet={(key, status) => run('setRippleStatus', { key, status })} />
+              </Box>
+            </TabPanel>
+          </Tabs>
+        </Stack>
+      )}
     </Stack>
   );
 }
@@ -308,6 +329,7 @@ const App = () => {
   const [error, setError] = useState(null);
   const [selected, setSelected] = useState(null);
   const [tab, setTab] = useState(0);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async (select) => {
     setError(null);
@@ -352,19 +374,22 @@ const App = () => {
               </Stack>
             ) : (
               <Stack space="space.300">
-                {pages.length > 1 && (
-                  <Box>
-                    <Label labelFor="page-pick">Script page</Label>
-                    <Select
-                      inputId="page-pick"
-                      options={pageOptions}
-                      value={pageOptions.find((o) => o.value === selected)}
-                      onChange={(o) => setSelected(o?.value || null)}
-                    />
-                  </Box>
-                )}
+                <Inline space="space.150" alignBlock="end" shouldWrap>
+                  {pages.length > 1 && (
+                    <Box xcss={pickerBox}>
+                      <Label labelFor="page-pick">Script page</Label>
+                      <Select
+                        inputId="page-pick"
+                        options={pageOptions}
+                        value={pageOptions.find((o) => o.value === selected)}
+                        onChange={(o) => setSelected(o?.value || null)}
+                      />
+                    </Box>
+                  )}
+                  {!adding && <Button appearance="subtle" iconBefore="add" onClick={() => setAdding(true)}>Track another page</Button>}
+                </Inline>
+                {adding && <TrackPageForm onTracked={(id) => { setAdding(false); load(id); }} onCancel={() => setAdding(false)} />}
                 {selected && <PageView key={selected} pageId={selected} onUntracked={() => load()} />}
-                <TrackPageForm onTracked={(id) => load(id)} />
               </Stack>
             )}
           </Box>
